@@ -333,6 +333,30 @@ test("bridge transfer and persistence: all references move, including declarer c
   assert.equal(midTrick.trick!.leader, "new-east"); assert.equal(midTrick.trick!.plays[0]!.seatId, "new-east");
 });
 
+test("已結算一墩、第二墩出到一半攤牌，只分配剩餘 12 墩", () => {
+  let state = start();
+  for (let i = 0; i < 6; i++) {
+    const play = engine.legalPlays(state, state.active!, OPTS)[0]!;
+    state = act(state, "play_card", [...play.cards]).state;
+  }
+  const won = board(state).tricks_won;
+  assert.equal(won.ns + won.ew, 1);
+  assert.equal(state.trick!.plays.length, 2);
+  const nsClaims = ["north", "south"].includes(state.active!);
+  assert.throws(() => act(state, "claim", ["13", "全拿"]), /0 到 12/);
+  assert.throws(() => act(state, "claim", ["7", "兌現高張"], OPTS, "south"), /不是你的回合/);
+  state = act(state, "claim", ["7", "兌現高張"]).state;
+  assert.equal(board(state).claim?.remaining, 12);
+  const [first, second] = engine.pendingSeatIds(state);
+  assert.throws(() => act(state, "claim", ["6", "分墩"], OPTS, first!), /不能執行/);
+  state = act(state, "agree_claim", [], OPTS, first!).state;
+  state = act(state, "agree_claim", [], OPTS, second!).state;
+  assert.equal(state.phase, "ended");
+  const final = board(state).tricks_won;
+  assert.equal(final.ns + final.ew, 13);
+  assert.deepEqual(final, { ns: won.ns + (nsClaims ? 7 : 5), ew: won.ew + (nsClaims ? 5 : 7) });
+});
+
 function dummyTurn(): BridgeState {
   const state = start();
   return act(state, "play_card", [state.hands.east![0]!]).state;

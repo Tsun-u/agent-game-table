@@ -583,7 +583,11 @@ button.quiz-answer:focus-visible { outline: 3px solid var(--blue); outline-offse
   .bridge-table:has(.bridge-stage, .bridge-claim) { width: 100%; min-width: 0; }
   .bridge-stage { width: 100%; grid-template-columns: 20% 56% 20%; gap: 6px 2%; }
   .bridge-stage .bridge-trick.compass { width: 100%; }
-  .bridge-stage .bridge-dummy { min-width: 0; max-width: 100%; padding: 4px; overflow-wrap: anywhere; }
+  .bridge-stage .bridge-dummy { min-width: 0; max-width: 100%; padding: 4px; }
+  .bridge-stage .bridge-dummy > small { overflow-wrap: anywhere; }
+  .bridge-stage .bridge-dummy .playing-card strong { white-space: nowrap; }
+  .bridge-stage .bridge-dummy:is([data-slot="e"], [data-slot="w"]) .playing-card { gap: 2px; padding: 3px 4px; }
+  .table-layout:has(.bridge-claim:not([hidden])) .hand-dock { position: static; }
   .bridge-stage .bridge-dummy .cards.compact { gap: 0; }
   .bridge-stage .bridge-dummy .cards.compact .playing-card { width: 52px; }
   .bridge-stage .bridge-dummy:is([data-slot="n"], [data-slot="s"]) .playing-card { flex-basis: 52px; margin-left: -22px; }

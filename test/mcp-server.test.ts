@@ -419,6 +419,27 @@ test("MCP Agents can sit by chair at a Contract Bridge table, finish the auction
   const southText = ((await clients[1]!.callTool({ name: "get_table_view", arguments: {} })).content as Array<{ text: string }>)[0]!.text;
   assert.match(southText, /夢家手牌/, "文字摘要帶夢家手牌");
   assert.match(southText, /小燈 是夢家|夢家/);
+  const exposed = `阿童 亮牌：${ownerTurn.players.find((player) => player.is_you)!.cards.join(" ")}`;
+  const summary = async () => {
+    const result = await clients[0]!.callTool({ name: "get_table_view", arguments: {} });
+    return (result.content as Array<{ text: string }>)[0]!.text;
+  };
+  assert.ok(!(await summary()).includes(exposed));
+  const claim = store.humanAction(created.human_token, "claim", ownerTurn.version, "br-claim", ["7", "兌現高張"]);
+  const voting = await summary();
+  assert.ok(voting.includes(exposed));
+  assert.match(voting, /阿童 攤牌：剩下 13 墩拿 7 墩.*兌現高張.*小光：待投票.*小葵：待投票/);
+  const voted = tableFrom(await clients[0]!.callTool({ name: "take_action", arguments: {
+    action: "agree_claim", cards: [], expected_version: claim.version, idempotency_key: "br-east-agree"
+  } }));
+  assert.match(await summary(), /小光：同意.*小葵：待投票/);
+  const rejected = await clients[2]!.callTool({ name: "take_action", arguments: {
+    action: "reject_claim", cards: [], expected_version: voted.version, idempotency_key: "br-west-reject"
+  } });
+  assert.equal(rejected.isError, undefined);
+  const resumed = await summary();
+  assert.ok(resumed.includes(exposed));
+  assert.doesNotMatch(resumed, /攤牌投票中|兌現高張/);
 });
 
 test("MCP 聯想收束：文字摘要包含輪數、交卷、揭曉、投票與截止時間，隱藏他人詞", async (context) => {

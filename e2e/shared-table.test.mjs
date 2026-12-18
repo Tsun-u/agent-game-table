@@ -251,10 +251,16 @@ test("合約橋牌莊家攤牌，兩位防家同意後顯示結算", async (cont
   const open = page.getByRole("button", { name: "攤牌", exact: true });
   await page.setViewportSize({ width: 1280, height: 720 });
   await open.click();
-  await page.locator(".bridge-claim").getByRole("button", { name: "送出" }).click({ trial: true });
+  const submitClaim = page.locator(".bridge-claim").getByRole("button", { name: "送出" });
+  // Playwright 點擊前會自動捲動，先核對展開當下的位置。
+  const submitBox = await submitClaim.boundingBox();
+  assert.ok(submitBox && submitBox.y >= 0 && submitBox.y + submitBox.height <= 720);
+  await page.screenshot({ path: "tmp/claim-shots/form-desktop.png" });
+  await submitClaim.click({ trial: true });
   await page.locator(".bridge-claim").getByRole("button", { name: "取消" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await open.click();
+  assert.equal(await page.locator(".hand-dock").evaluate((dock) => getComputedStyle(dock).position), "static");
   await page.locator(".bridge-claim select").selectOption("7");
   await page.getByLabel("打牌路線說明").fill("先兌現高張，再從夢家引小牌。");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
@@ -268,11 +274,27 @@ test("合約橋牌莊家攤牌，兩位防家同意後顯示結算", async (cont
   await agree.click({ trial: true });
   for (const [name, width, height] of [["desktop", 1440, 1080], ["tablet", 820, 1180], ["mobile", 390, 844]]) {
     await east.setViewportSize({ width, height });
+    if (width === 390) {
+      assert.equal(await east.locator(".hand-dock").evaluate((dock) => getComputedStyle(dock).position), "static");
+      const tens = east.locator(".bridge-dummy .playing-card strong").filter({ hasText: /^10$/ });
+      const lines = await tens.evaluateAll((ranks) => ranks.map((rank) => {
+        const range = document.createRange();
+        range.selectNodeContents(rank);
+        return range.getClientRects().length;
+      }));
+      assert.ok(lines.length > 0 && lines.every((count) => count === 1), "亮牌的 10 要排在同一行");
+      const lastCard = east.locator(".bridge-dummy").last();
+      const dock = await east.locator(".hand-dock").boundingBox();
+      const exposed = await lastCard.boundingBox();
+      const vote = await agree.boundingBox();
+      assert.ok(dock && exposed && vote && dock.y >= Math.max(exposed.y + exposed.height, vote.y + vote.height));
+      await east.screenshot({ path: "tmp/claim-shots/vote-mobile.png", fullPage: true });
+    }
     await east.locator(".bridge-claim").evaluate((panel) => panel.scrollIntoView({ block: "start" }));
     await reject.click({ trial: true });
     assert.equal(await east.evaluate(() => document.documentElement.scrollWidth), width);
     await agree.click({ trial: true });
-    await east.screenshot({ path: `tmp/claim-shots/${name}.png` });
+    await east.screenshot({ path: `tmp/claim-shots/${name}.png`, animations: "disabled" });
   }
   await agree.click();
   await east.locator(".bridge-claim").getByText(/東家：同意/).waitFor();

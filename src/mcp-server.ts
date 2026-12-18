@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import type { BridgeBoard } from "./engine/bridge-engine.js";
 import { engineFor, listEngines } from "./engine/registry.js";
 import { AgentGameTableHostClient, type AgentGameTableAgentHost } from "./host-client.js";
 import type { AgentEventResult, AgentLeaveResult, PublicTableView } from "./multiplayer-store.js";
@@ -601,7 +602,16 @@ function summarizeBridgeBoard(table: PublicTableView, board: Record<string, unkn
     : table.players.map((seat) => `${seat.name} ${won[seat.seat_id] ?? 0} 墩`).join("、");
   const dummyHand = board.dummy_hand as string[] | null | undefined;
   const dummyHandText = dummyHand ? `｜夢家手牌 ${dummyHand.join(" ") || "已出完"}` : "";
-  if (board.phase === "play") return `打牌中${vulnerableText}｜${contractText}${dummyHandText}｜墩數 ${wonText}｜${trickText}`;
+  if (board.phase === "play") {
+    const { claim, exposed_hands } = board as Partial<BridgeBoard>;
+    const exposed = Object.entries(exposed_hands ?? {}).map(([id, cards]) =>
+      `｜${nameOf(id)} 亮牌：${cards.join(" ") || "已出完"}`).join("");
+    const play = `${vulnerableText}｜${contractText}${dummyHandText}${exposed}｜墩數 ${wonText}｜${trickText}`;
+    if (!claim) return `打牌中${play}`;
+    const votes = claim.voter_seat_ids.map((id) =>
+      `${nameOf(id)}：${claim.votes[id] === "agree" ? "同意" : "待投票"}`).join("、");
+    return `攤牌投票中${play}｜${nameOf(claim.by_seat_id)} 攤牌：剩下 ${claim.remaining} 墩拿 ${claim.tricks} 墩｜打牌路線（玩家原文）${JSON.stringify(claim.statement)}｜${votes}`;
+  }
   return `本局結束｜${contractText}｜墩數 ${wonText}｜${board.last_round_detail ?? ""}`;
 }
 

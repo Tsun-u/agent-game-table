@@ -1237,7 +1237,8 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     open.addEventListener("click", () => {
       open.hidden = true;
       form.hidden = false;
-      count.focus();
+      count.focus({ preventScroll: true });
+      form.scrollIntoView({ block: "nearest" });
     });
     cancel.addEventListener("click", () => {
       form.hidden = true;

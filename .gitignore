@@ -3,4 +3,5 @@ dist/
 data/
 .env.remote
 web/vendor/
+/tmp/
 *.log
