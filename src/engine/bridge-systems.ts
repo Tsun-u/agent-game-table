@@ -128,7 +128,7 @@ function weakTwoResponse(open: string, h: Hand): BidHint {
   if (n[w] >= 3 && p < 14) return hint(`3${w}`, `${cards(w)}支持、阻擊性加叫`);
   if (p >= 15) return hint("2NT", `${cards(w)}、問特徵，有成局興趣`);
   const long = sorted.find((s) => s !== w && n[s] >= 5);
-  if (p >= 14 && long) return hint(lowest(long, open), `${cards(long)}、RONF 逼叫一輪`);
+  if (p >= 14 && long) return hint(lowest(long, open), `${cards(long)}、RONF 迫叫一輪`);
   return hint("PASS", `${cards(w)}、不夠成局，弱二就讓它打`);
 }
 
@@ -148,7 +148,7 @@ function doubledOpeningResponse(open: string, h: Hand): BidHint {
 function takeoutDoubleResponse(open: string, h: Hand): BidHint {
   const { hcp: p, lengths: n, balanced, sorted, cards, hint } = h;
   const o = bidStrain(open) as Suit;
-  if (p >= 12) return hint(`2${o}`, `${cards(o)}、叫對手花色，逼叫成局`);
+  if (p >= 12) return hint(`2${o}`, `${cards(o)}、叫對手花色，迫叫成局`);
   if (balanced && n[o] >= 2) {
     if (between(p, 11, 12)) return hint("2NT", `平均牌型、${cards(o)}`);
     if (between(p, 6, 10)) return hint("1NT", `平均牌型、${cards(o)}`);

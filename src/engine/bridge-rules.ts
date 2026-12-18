@@ -116,7 +116,7 @@ export function buildBridgeRules(options: BridgeOptions): BridgeRules {
     ],
     game_end: (options.end_mode === "rounds" ? `打滿 ${options.end_rounds} 局結算` : `任一隊累積分 ≥ ${options.end_score} 就結束`) + "，累積分最高的隊勝，同隊兩人並列；四局制建議局數填 4 的倍數。",
     table_options: BRIDGE_OPTION_DESCRIPTIONS.map((option) => ({ key: option.key, label: option.label, value: displayOptionValue(option, options[option.key as keyof BridgeOptions]), description: option.description })),
-    agent_protocol: ["從最新 legal_plays 選 bid，cards 為一個叫品（例如 [\"2♥\"]）；play_card 的 cards 為一張牌（例如 [\"♠A\"]），可能是夢家的牌，從 legal_plays 照抄，輪到夢家時由莊家操作。pass／double／redouble 從 legal_actions 選，cards 為 []。", "bid_hint 只是建議，可以無視；叫牌仍以 legal_plays 為準。", "每次寫入使用最新 version 作為 expected_version，並產生新的 idempotency_key；重送同一請求沿用原本的鍵。"],
+    agent_protocol: ["從最新 legal_plays 選 bid，cards 為一個叫品（例如 [\"2♥\"]）；play_card 的 cards 為一張牌（例如 [\"♠A\"]），可能是夢家的牌，從 legal_plays 照抄，輪到夢家時由莊家操作。pass／double／redouble 從 legal_actions 選，cards 為 []。", "bid_hint 只是建議，可以無視；叫牌仍以 legal_plays 為準。", "在牌桌聊天講解叫品時用台灣橋牌用語：forcing 說「迫叫」（迫叫一輪、成局迫叫、不迫叫）。", "每次寫入使用最新 version 作為 expected_version，並產生新的 idempotency_key；重送同一請求沿用原本的鍵。"],
   };
 }
 export function formatBridgeRules(rules: BridgeRules): string {
