@@ -205,6 +205,83 @@ test("the remote human resumes after both the browser and encrypted Host restart
   assert.equal(await page.evaluate(() => Boolean(localStorage.getItem("agent_game_table_human_tokens_v1"))), true);
 });
 
+test("合約橋牌莊家攤牌，兩位防家同意後顯示結算", async (context) => {
+  const store = new MultiplayerTableStore(() => createDeck());
+  const host = await startAgentGameTableHost({ port: 0, store });
+  const browser = await chromium.launch(browserLaunchOptions());
+  context.after(async () => {
+    await browser.close();
+    await host.close();
+  });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const east = await browser.newPage({ viewport: { width: 1440, height: 1080 } });
+  await page.goto(new URL("/rules?mode=bridge", host.url).href);
+  await page.getByRole("heading", { name: "攤牌" }).waitFor();
+  assert.doesNotMatch(await page.locator("#rulesBody").innerText(), /agree_claim|給你的指令/);
+  await page.goto(host.url);
+  await page.locator("#humanName").fill("北家");
+  await page.getByRole("radio", { name: "合約橋牌" }).click();
+  await page.getByRole("button", { name: "建立共桌牌局" }).click();
+  await page.getByRole("button", { name: "坐北" }).click();
+  await waitForSeatCount(page, 1);
+  const code = (await page.locator("#joinCode").innerText()).trim();
+  await east.goto(host.url);
+  await east.locator("#joinHumanName").fill("東家");
+  await east.locator("#humanJoinCode").fill(code);
+  await east.locator("#joinForm button").click();
+  await east.getByRole("button", { name: "坐東" }).click();
+  await waitForSeatCount(east, 2);
+  const agents = ["南家", "西家"].map((name, index) => {
+    const joined = store.joinAgent(code, name);
+    store.agentTakeSeat(joined.agent_token, joined.table.version, `claim-seat-${index}`, index + 2);
+    return joined.agent_token;
+  });
+  await waitForSeatCount(page, 4);
+  await page.getByRole("button", { name: "開始牌局" }).click();
+  await page.locator(".bidding-grid .bid-button").filter({ hasText: /^1NT$/ }).click();
+  const pass = east.locator(".bidding-calls button", { hasText: "PASS" });
+  await east.getByText("叫牌中，輪到 東家", { exact: true }).waitFor();
+  await pass.click();
+  await east.getByText("叫牌中，輪到 南家", { exact: true }).waitFor();
+  for (const token of agents) {
+    const view = store.getAgentView(token);
+    store.agentAction(token, "pass", view.version, `claim-pass-${view.version}`);
+  }
+  await east.locator(".hand-dock .selectable").first().click();
+  const open = page.getByRole("button", { name: "攤牌", exact: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open.click();
+  await page.locator(".bridge-claim").getByRole("button", { name: "送出" }).click({ trial: true });
+  await page.locator(".bridge-claim").getByRole("button", { name: "取消" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open.click();
+  await page.locator(".bridge-claim select").selectOption("7");
+  await page.getByLabel("打牌路線說明").fill("先兌現高張，再從夢家引小牌。");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await page.locator(".bridge-claim").getByRole("button", { name: "送出" }).click();
+  await east.locator(".bridge-claim").getByText("剩下 13 墩拿 7 墩", { exact: false }).waitFor();
+  assert.equal(await east.locator(".bridge-dummy").count(), 2);
+  const agree = east.getByRole("button", { name: "同意", exact: true });
+  await east.setViewportSize({ width: 1280, height: 720 });
+  const reject = east.getByRole("button", { name: "不同意", exact: true });
+  await reject.click({ trial: true });
+  await agree.click({ trial: true });
+  for (const [name, width, height] of [["desktop", 1440, 1080], ["tablet", 820, 1180], ["mobile", 390, 844]]) {
+    await east.setViewportSize({ width, height });
+    await east.locator(".bridge-claim").evaluate((panel) => panel.scrollIntoView({ block: "start" }));
+    await reject.click({ trial: true });
+    assert.equal(await east.evaluate(() => document.documentElement.scrollWidth), width);
+    await agree.click({ trial: true });
+    await east.screenshot({ path: `tmp/claim-shots/${name}.png` });
+  }
+  await agree.click();
+  await east.locator(".bridge-claim").getByText(/東家：同意/).waitFor();
+  const west = agents[1];
+  store.agentAction(west, "agree_claim", store.getAgentView(west).version, "claim-west");
+  await page.locator("#pileLabel", { hasText: "攤牌成立" }).waitFor();
+  await page.getByRole("button", { name: "開下一局" }).waitFor();
+});
+
 test("bridge bidding and roster controls re-enable when the table owner starts a round as dealer or chats mid-turn", async (context) => {
   const store = new MultiplayerTableStore(() => createDeck());
   const host = await startAgentGameTableHost({ port: 0, store });
