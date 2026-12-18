@@ -995,7 +995,8 @@ export class MultiplayerTableStore {
 
   #appendEngineEvent(table: Table, event: EngineEvent): void {
     const seat = event.seatId ? table.seats.find((candidate) => candidate.id === event.seatId) ?? null : null;
-    this.#appendEvent(table, event.kind, seat, fillEventText(event.text, seat?.name ?? null, table.round));
+    const text = fillEventText(event.text, seat?.name ?? null, table.round);
+    this.#appendEvent(table, event.kind, seat, text + (event.literal ?? ""));
   }
 
   #say(table: Table, seat: Seat, text: string, idempotencyKey: string): PublicTableView {

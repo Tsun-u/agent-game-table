@@ -515,7 +515,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     if (mode === "paiqi") return "輪到你時只從 legal_plays 選一筆原樣送出：action 是 play_card 就出牌（兩張代表鬼牌當目標牌），清單只剩 cover_card 就是沒牌可出、挑一張蓋掉；不是你的回合時呼叫 wait_for_table_event。";
     if (mode === "honeymoon") return "叫牌階段從 legal_plays 挑一個叫品送 bid（cards 放那個叫品字串），或在 legal_actions 允許時送 pass／double／redouble；換牌與打牌階段只從 legal_plays 選一張原樣傳給 play_card；不是你的回合時呼叫 wait_for_table_event。";
     if (mode === "lightbridge") return "叫牌階段從 legal_plays 挑一個叫品送 bid（cards 放那個叫品字串），或在 legal_actions 允許時送 pass／redeal（倒牌）／double／redouble；打牌階段只從 legal_plays 選一張原樣傳給 play_card；不是你的回合時呼叫 wait_for_table_event。";
-    if (mode === "bridge") return "叫牌階段從 legal_plays 挑一個叫品送 bid（cards 放那個叫品字串），或在 legal_actions 允許時送 pass／double／redouble；打牌階段只從 legal_plays 選一張原樣傳給 play_card，你是莊家時輪到夢家的回合 legal_plays 會列夢家的牌、一樣照抄送出；不是你的回合時呼叫 wait_for_table_event。";
+    if (mode === "bridge") return "叫牌階段從 legal_plays 挑一個叫品送 bid（cards 放那個叫品字串），或在 legal_actions 允許時送 pass／double／redouble；打牌階段只從 legal_plays 選一張原樣傳給 play_card，你是莊家時輪到夢家的回合 legal_plays 會列夢家的牌、一樣照抄送出；可攤牌時送 claim（cards 為 [墩數字串, 說明]），投票看 board.claim 和 board.exposed_hands，送 agree_claim 或 reject_claim（cards 為 []）；不是你的回合時呼叫 wait_for_table_event。";
     return "輪到你時只從 legal_plays 選一組 cards 原樣傳給 play_cards，或在 legal_actions 允許時 PASS；不是你的回合時呼叫 wait_for_table_event。";
   }
 
@@ -693,6 +693,8 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
         ? "整場結束，可以再來一場"
       : table.phase === "ended"
         ? "本局結束，可以再開一局"
+      : table.mode === "bridge" && table.board.claim
+        ? `攤牌投票中，還有 ${table.pending_seat_ids.length} 人`
       : table.board.phase === "passing"
         ? `傳牌中，還有 ${table.pending_seat_ids.length} 人`
       : table.board.phase === "bidding" && active
@@ -790,6 +792,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     elements.startRound.hidden = !table.legal_actions.includes("start_round");
     elements.startRound.textContent = table.phase === "game_over" ? "再來一場" : table.phase === "ended" ? "開下一局" : "開始牌局";
     const trick = isTrickGame(table) || isPickGame(table) || isLayoutGame(table) || isBridgeGame(table) || isWordGame(table);
+    syncBridgeClaim(table);
     elements.playCards.hidden = trick || table.phase !== "in_round";
     elements.pass.hidden = trick || table.phase !== "in_round";
     elements.layDown.hidden = !isPickGame(table) || !table.legal_actions.includes("play_card");
@@ -1199,6 +1202,73 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
   const DOUBLED_LABEL = ["", "（Double）", "（Redouble）"];
 
   /** 雙人橋牌：叫牌階段畫叫品格與叫牌紀錄，換牌階段中央是翻開的明牌與本輪兩張牌，打牌階段是本墩。 */
+  function syncBridgeClaim(table) {
+    const existing = elements.handDock.querySelector(".bridge-claim-control");
+    if (table.mode !== "bridge" || !table.legal_actions.includes("claim")) {
+      existing?.remove();
+      return;
+    }
+    const { ns, ew } = table.board.tricks_won;
+    const remaining = 13 - ns - ew;
+    const key = `${table.table_id}:${table.round}:${remaining}`;
+    if (existing?.dataset.turn === key) return;
+    existing?.remove();
+
+    const control = wordElement("div", "bridge-claim-control");
+    control.dataset.turn = key;
+    const open = gameControl(wordElement("button", "secondary-button", "攤牌"));
+    open.type = "button";
+    const form = wordElement("form", "bridge-claim");
+    form.hidden = true;
+    const label = wordElement("label", "", `剩下 ${remaining} 墩，我方拿 `);
+    const count = document.createElement("select");
+    for (let n = 0; n <= remaining; n++) count.add(new Option(`${n} 墩`, String(n)));
+    label.append(count);
+    const statement = document.createElement("textarea");
+    statement.placeholder = "請說明打牌路線（最多 200 字）";
+    statement.setAttribute("aria-label", "打牌路線說明");
+    statement.maxLength = 200;
+    statement.required = true;
+    const buttons = wordElement("div", "action-row");
+    const cancel = wordElement("button", "secondary-button", "取消");
+    cancel.type = "button";
+    buttons.append(cancel, gameControl(wordElement("button", "primary-button", "送出")));
+    form.append(label, statement, buttons);
+    open.addEventListener("click", () => {
+      open.hidden = true;
+      form.hidden = false;
+      count.focus({ preventScroll: true });
+      form.scrollIntoView({ block: "nearest" });
+    });
+    cancel.addEventListener("click", () => {
+      form.hidden = true;
+      open.hidden = false;
+      open.focus();
+    });
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void gameWrite("/api/human/action", { action: "claim", cards: [count.value, statement.value.trim()] });
+    });
+    control.append(open, form);
+    elements.playCards.before(control);
+  }
+
+  function bridgeClaimVotes(table, nameOf) {
+    const claim = table.board.claim;
+    const panel = wordElement("section", "bridge-claim");
+    panel.append(wordElement("strong", "", `${nameOf(claim.by_seat_id)} 攤牌：剩下 ${claim.remaining} 墩拿 ${claim.tricks} 墩`),
+      wordElement("div", "", `說明：${claim.statement}`));
+    const status = { agree: "同意", reject: "反對" };
+    panel.append(wordElement("div", "", claim.voter_seat_ids.map((id) =>
+      `${nameOf(id)}：${status[claim.votes[id]] ?? "待投票"}`).join("　")));
+    if (table.legal_actions.includes("agree_claim")) {
+      const buttons = wordElement("div", "action-row");
+      buttons.append(wordAction(table, "reject_claim", "不同意"), wordAction(table, "agree_claim", "同意"));
+      panel.append(buttons);
+    }
+    return panel;
+  }
+
   function renderBridgeBoard(table) {
     const board = table.board;
     const nameOf = (seatId) => table.players.find((seat) => seat.seat_id === seatId)?.name ?? "";
@@ -1251,14 +1321,15 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
       stock.append(top, label);
       pieces.push(stock);
     }
-    pieces.push(board.dummy_hand ? bridgeStage(table, trick, slotOf, nameOf) : trick);
+    if (board.claim) pieces.push(bridgeClaimVotes(table, nameOf));
+    pieces.push(board.dummy_hand || Object.keys(board.exposed_hands ?? {}).length ? bridgeStage(table, trick, slotOf, nameOf) : trick);
     elements.pileCards.replaceChildren(...pieces);
 
     const leader = board.trick ? nameOf(board.trick.leader_seat_id) : "";
     const lastWon = showLast
       ? `上一${board.phase === "play" || board.draw_round === 13 ? "墩" : "輪"} ${nameOf(board.last_trick.winner_seat_id)} 贏${board.last_trick.drew_card ? `，拿走 ${board.last_trick.drew_card}` : ""}`
       : "";
-    const waiting = [lastWon, plays.length || board.phase === "ended" ? "" : `等 ${leader} 先出`].filter(Boolean).join(" · ");
+    const waiting = board.claim ? "攤牌投票中" : [lastWon, plays.length || board.phase === "ended" ? "" : `等 ${leader} 先出`].filter(Boolean).join(" · ");
     if (board.phase === "ended") {
       elements.pileLabel.textContent = board.last_round_detail ? `本局結算：${board.last_round_detail}` : "本局結束";
     } else if (board.phase === "draw") {
@@ -1283,25 +1354,25 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     stage.className = "bridge-stage";
     stage.append(trick);
     const dummySeatId = table.board.contract?.dummy_seat_id;
-    const dummyIsYou = table.players.some((seat) => seat.seat_id === dummySeatId && seat.is_you);
-    if (dummySeatId && !dummyIsYou) {
-      const dummy = dummyArea(table, nameOf);
-      dummy.dataset.slot = slotOf(dummySeatId);
-      stage.append(dummy);
+    const hands = { ...table.board.exposed_hands };
+    if (table.board.dummy_hand) hands[dummySeatId] = table.board.dummy_hand;
+    for (const [id, cards] of Object.entries(hands)) {
+      if (id === table.viewer_seat_id) continue;
+      const hand = publicBridgeHand(table, cards, `${id === dummySeatId ? "夢家" : "攤牌"} ${nameOf(id)}`);
+      hand.dataset.slot = slotOf(id);
+      stage.append(hand);
     }
     return stage;
   }
 
-  /** 夢家攤牌區：首攻後所有人都看得到；自己是莊家且輪到夢家時，legal_plays 列的是夢家的牌，點了就替夢家出。 */
-  function dummyArea(table, nameOf) {
-    const board = table.board;
+  function publicBridgeHand(table, hand, title) {
     const wrap = document.createElement("div");
     wrap.className = "bridge-dummy";
     const label = document.createElement("small");
-    label.textContent = `夢家 ${nameOf(board.contract?.dummy_seat_id)}`;
+    label.textContent = title;
     const cards = document.createElement("div");
     cards.className = "cards compact";
-    cards.append(...board.dummy_hand.map((code) => {
+    cards.append(...hand.map((code) => {
       const legal = table.legal_plays.some((play) => play.action === "play_card" && play.cards[0] === code);
       const card = cardElement(code);
       if (legal) {

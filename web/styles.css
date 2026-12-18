@@ -460,6 +460,11 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .bid-log td.red { color: var(--red); }
 .bridge-stock { display: grid; justify-items: center; gap: 4px; padding: 6px 10px; border: 1px dashed var(--line-strong); border-radius: 10px; }
 .bridge-stock small { color: var(--muted); font-size: 0.78rem; }
+.bridge-claim-control { min-width: 0; max-width: 100%; }
+.bridge-claim { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--card); overflow-wrap: anywhere; }
+.bridge-claim textarea { width: 100%; min-width: 0; min-height: 72px; padding: 8px; font: inherit; resize: vertical; }
+.bridge-claim select { width: auto; }
+.bridge-table > .bridge-claim { flex: 1 0 100%; min-width: 0; }
 .bridge-trick { display: flex; gap: 12px; min-height: 108px; align-items: center; }
 .bridge-trick.last { opacity: 0.55; }
 /* 合約橋牌的本墩照方位擺：四張牌貼著中心，上下各一張、左右各一張，整塊約 240×230。 */
@@ -572,3 +577,28 @@ button.quiz-answer:focus-visible { outline: 3px solid var(--blue); outline-offse
   .quiz-group { flex-basis: 110px; padding: 8px; }
   .word-judging, .audience-question { padding: 12px; }
 }
+
+@media (max-width: 640px) {
+  .pile-zone:has(.bridge-stage, .bridge-claim) { grid-template-columns: minmax(0, 1fr); }
+  .bridge-table:has(.bridge-stage, .bridge-claim) { width: 100%; min-width: 0; }
+  .bridge-stage { width: 100%; grid-template-columns: 20% 56% 20%; gap: 6px 2%; }
+  .bridge-stage .bridge-trick.compass { width: 100%; }
+  .bridge-stage .bridge-dummy { min-width: 0; max-width: 100%; padding: 4px; }
+  .bridge-stage .bridge-dummy > small { overflow-wrap: anywhere; }
+  .bridge-stage .bridge-dummy .playing-card strong { white-space: nowrap; }
+  .bridge-stage .bridge-dummy:is([data-slot="e"], [data-slot="w"]) .playing-card { gap: 2px; padding: 3px 4px; }
+  .table-layout:has(.bridge-claim:not([hidden])) .hand-dock { position: static; }
+  .bridge-stage .bridge-dummy .cards.compact { gap: 0; }
+  .bridge-stage .bridge-dummy .cards.compact .playing-card { width: 52px; }
+  .bridge-stage .bridge-dummy:is([data-slot="n"], [data-slot="s"]) .playing-card { flex-basis: 52px; margin-left: -22px; }
+}
+
+.table-body:has(.bridge-table .bridge-claim, .bridge-stage .bridge-dummy + .bridge-dummy) { height: auto; }
+.stage:has(.bridge-table .bridge-claim, .bridge-stage .bridge-dummy + .bridge-dummy) { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 961px) {
+  .table-body:has(.bridge-table .bridge-claim, .bridge-stage .bridge-dummy + .bridge-dummy) .rail { max-height: 760px; }
+}
+
+.table-layout:has(.bridge-trick.compass) { grid-template-columns: minmax(0, 1fr); }
+.table-layout:has(.bridge-trick.compass) .hand-dock { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.table-layout:has(.bridge-trick.compass) .player-seat.yours { min-width: 0; grid-template-columns: minmax(0, 1fr); }

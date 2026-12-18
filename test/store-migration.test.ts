@@ -47,3 +47,25 @@ test("a version 1 snapshot is migrated into engine state and re-saved as version
   assert.equal(again.length, 1);
   assert.equal(again[0]!.active_player_name, "小光");
 });
+
+test("舊合約橋牌存檔缺少攤牌欄位仍可繼續出牌", () => {
+  let saved: unknown;
+  const persistence: MultiplayerTablePersistence = { load: () => saved, save: (snapshot) => { saved = structuredClone(snapshot); } };
+  const store = new MultiplayerTableStore(() => createDeck(), { persistence });
+  const owner = store.createTable("房主", undefined, "bridge");
+  const tokens = [owner.human_token, ...["東", "南", "西"].map((name) => store.joinHuman(owner.table.join_code, name).human_token)];
+  const version = () => store.getHumanView(owner.human_token).version;
+  for (const [position, token] of tokens.entries()) store.humanTakeSeat(token, version(), `claim-seat-${position}`, position);
+  store.startRound(owner.human_token, version(), "claim-start");
+  store.humanAction(owner.human_token, "bid", version(), "claim-bid", ["1NT"]);
+  for (const token of tokens.slice(1)) store.humanAction(token, "pass", version(), `claim-pass-${version()}`);
+  const game = (saved as { tables: { game: Record<string, unknown> }[] }).tables[0]!.game;
+  delete game.claim;
+  delete game.exposed;
+  const restored = new MultiplayerTableStore(() => createDeck(), { persistence });
+  const east = restored.getHumanView(tokens[1]!);
+  assert.equal(east.board.claim, null);
+  assert.deepEqual(east.board.exposed_hands, {});
+  const next = restored.humanAction(tokens[1]!, "play_card", east.version, "restored-lead", east.legal_plays[0]!.cards);
+  assert.ok(next.board.dummy_hand);
+});
