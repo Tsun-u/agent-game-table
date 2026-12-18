@@ -33,7 +33,7 @@ test("bridge options: defaults, invalid values, numeric strings, visibility and 
     { vulnerability: "none", doubling: false, end_mode: "score", end_rounds: 8, end_score: 2000 });
   for (const [key, value] of [["doubling", "none"], ["end_rounds", "rounds"], ["end_score", "score"]]) assert.deepEqual(BRIDGE_OPTION_DESCRIPTIONS.find((o) => o.key === key)!.visibleWhen, { key: key === "doubling" ? "vulnerability" : "end_mode", value });
   assert.equal(engineFor("bridge"), engine); assert.deepEqual(engine.seats, { min: 4, max: 4, fixed: true, chairs: CHAIRS });
-  assert.equal(engine.label, "合約橋牌"); assert.equal(engine.rulesVersion, "bridge-tw-1");
+  assert.equal(engine.label, "合約橋牌"); assert.equal(engine.rulesVersion, "bridge-tw-2");
 });
 test("bridge chicago: doubling is forced on regardless of input", () => {
   for (const doubling of [undefined, false, true, null, 0, "false", {}]) {
@@ -60,7 +60,7 @@ test("bridge partnerships: opposite chairs, independent of seat ID spelling", ()
 });
 test("bridge rules: full two-column scoring table and agent protocol", () => {
   const text = engine.formatRules(engine.buildRules(OPTS));
-  for (const pattern of [/bridge-tw-1/, /固定 4 人/, /北南對東西/, /連續三家 PASS/, /四家全 PASS 同一人重發/, /身價不變/, /最先叫出合約花色/, /首攻出牌後夢家攤牌/, /莊家的下家/, /13 墩/, /\| 項目 \| 無身價 \| 有身價 \|/, /第 4 墩起各 300/, /侮辱分/, /play_card/, /pass／double／redouble/, /legal_plays 照抄/, /bid_hint 只是建議/, /賭倍：開/, /4 局/, /4 的倍數/]) assert.match(text, pattern);
+  for (const pattern of [/bridge-tw-2/, /固定 4 人/, /北南對東西/, /連續三家 PASS/, /四家全 PASS 同一人重發/, /身價不變/, /最先叫出合約花色/, /首攻出牌後夢家攤牌/, /莊家的下家/, /13 墩/, /\| 項目 \| 無身價 \| 有身價 \|/, /第 4 墩起各 300/, /侮辱分/, /play_card/, /pass／double／redouble/, /legal_plays 照抄/, /bid_hint 只是建議/, /賭倍：開/, /4 局/, /4 的倍數/]) assert.match(text, pattern);
   const alternate = engine.formatRules(engine.buildRules(normalizeBridgeOptions({ vulnerability: "chicago", doubling: false, end_mode: "score" })));
   for (const pattern of [/身價：四局制/, /賭倍：開/, /≥ 1500/]) assert.match(alternate, pattern);
 });
@@ -287,7 +287,7 @@ test("bridge settlement: defenders score and winner is earlier team seat", () =>
 });
 test("bridge view: exact public fields, only seated bidding viewers get HCP, copied public data", () => {
   const state = deal();
-  assert.deepEqual(Object.keys(board(state)).sort(), ["phase", "dealer_seat_id", "vulnerable", "contract", "dummy_hand", "trump", "bids", "viewer_hcp", "trick", "tricks_won", "last_trick", "seat_status", "last_round_scores", "last_round_detail"].sort());
+  assert.deepEqual(Object.keys(board(state)).sort(), ["claim", "exposed_hands", "phase", "dealer_seat_id", "vulnerable", "contract", "dummy_hand", "trump", "bids", "viewer_hcp", "trick", "tricks_won", "last_trick", "seat_status", "last_round_scores", "last_round_detail"].sort());
   for (const viewer of [...SEATS, null, "visitor"]) {
     const view = board(state, viewer);
     assert.equal(view.viewer_hcp, viewer !== null && SEATS.includes(viewer) ? highCardPoints(state.hands[viewer]!) : null);
@@ -331,4 +331,58 @@ test("bridge transfer and persistence: all references move, including declarer c
   assert.equal(engine.apply(newDummy, "replacement", legal, OPTS).state.trick!.plays[1]!.seatId, "new-dummy");
   const midTrick = engine.transferSeat(dummyTurn, "east", "new-east");
   assert.equal(midTrick.trick!.leader, "new-east"); assert.equal(midTrick.trick!.plays[0]!.seatId, "new-east");
+});
+
+function dummyTurn(): BridgeState {
+  const state = start();
+  return act(state, "play_card", [state.hands.east![0]!]).state;
+}
+
+for (const tricks of [7, 6]) test(`莊家代夢家攤牌拿 ${tricks} 墩，兩位防家同意後結算 1NT`, () => {
+  const state = act(dummyTurn(), "claim", [String(tricks), "  清光大牌  "]).state;
+  assert.equal(board(state).claim?.statement, "清光大牌");
+  assert.deepEqual(engine.pendingSeatIds(state), ["east", "west"]);
+  for (const seat of SEATS) assert.deepEqual(engine.legalPlays(state, seat, OPTS), []);
+  assert.deepEqual(actions(state), []);
+  assert.throws(() => act(state, "agree_claim", [], OPTS, "south"));
+  const voted = act(state, "agree_claim", [], OPTS, "east").state;
+  assert.deepEqual(engine.pendingSeatIds(voted), ["west"]);
+  assert.throws(() => act(voted, "reject_claim", [], OPTS, "east"));
+  const end = act(voted, "agree_claim", [], OPTS, "west");
+  assert.equal(end.state.phase, "ended");
+  assert.equal(end.state.active, null);
+  assert.equal(end.state.trick, null);
+  assert.equal(end.state.claim, null);
+  assert.match(end.state.lastRoundDetail!, /^攤牌成立；/);
+  assert.deepEqual(board(end.state).tricks_won, { ns: tricks, ew: 13 - tricks });
+  assert.deepEqual(end.result?.scoreDelta, tricks === 7 ? { north: 90, south: 90, east: 0, west: 0 } : { north: 0, south: 0, east: 50, west: 50 });
+});
+
+test("一票反對即續打，保留攤牌者手牌並可再次攤牌", () => {
+  const before = dummyTurn();
+  const claim = act(before, "claim", ["13", "全拿"]).state;
+  const resumed = act(claim, "reject_claim", [], OPTS, "west").state;
+  assert.deepEqual(resumed, { ...before, exposed: ["north"] });
+  assert.deepEqual(board(resumed).exposed_hands, { north: before.hands.north });
+  assert.deepEqual(act(resumed, "claim", ["0", "全部捐牌"]).state.exposed, ["north"]);
+});
+
+test("防家攤牌由莊家與同伴投票，代打保留亮牌和已投票紀錄", () => {
+  let state = act(start(), "claim", ["0", "全部捐牌"]).state;
+  assert.deepEqual(board(state).claim?.voter_seat_ids, ["north", "west"]);
+  state = act(state, "agree_claim", [], OPTS, "north").state;
+  for (const seat of ["east", "north", "west"]) state = engine.transferSeat(state, seat, seat + "2");
+  assert.equal(state.claim?.by, "east2");
+  assert.deepEqual(state.exposed, ["east2"]);
+  assert.deepEqual(state.claim?.votes, { north2: "agree" });
+  assert.deepEqual(engine.pendingSeatIds(state), ["west2"]);
+  assert.deepEqual(board(act(state, "agree_claim", [], OPTS, "west2").state).tricks_won, { ns: 13, ew: 0 });
+});
+
+test("攤牌限制時機、墩數與說明", () => {
+  assert.throws(() => act(deal(), "claim", ["1", "首攻"]));
+  assert.throws(() => act(start(), "claim", ["1", "首攻"], OPTS, "north"));
+  for (const cards of [[], ["1"], ["1", "甲", "乙"], ["14", "甲"], ["-1", "甲"], ["1.2", "甲"], ["", "甲"], ["0", "  "], ["0", "甲".repeat(201)]]) {
+    assert.throws(() => act(start(), "claim", cards));
+  }
 });

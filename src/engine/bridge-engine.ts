@@ -1,3 +1,4 @@
+import { pendingVotes, claimOutcome } from "./same-claim.js";
 import { randomInt } from "node:crypto";
 import { legalFollows, trickWinner, suitOf, sortTrickCards, type TrickPlay } from "./trick-taking-core.js";
 import { BIDS, bidRank, bidStrain } from "./honeymoon-rules.js";
@@ -13,6 +14,8 @@ export interface BridgeState {
   dealer: string;
   vulnerable: BridgeVulnerability;
   dummyRevealed: boolean;
+  claim: { by: string; tricks: number; statement: string; votes: Record<string, "agree" | "reject"> } | null;
+  exposed: string[];
   hands: Record<string, string[]>;
   bids: { seatId: string; call: string }[];
   contract: BridgeContract | null;
@@ -30,6 +33,9 @@ export interface BridgeBoard extends GameBoardView {
   readonly dealer_seat_id: string;
   readonly contract: { declarer_seat_id: string; dummy_seat_id: string; bid: string; doubled: 0 | 1 | 2 } | null;
   readonly vulnerable: BridgeVulnerability;
+  readonly claim: { by_seat_id: string; tricks: number; remaining: number; statement: string;
+    votes: Record<string, "agree" | "reject">; voter_seat_ids: string[] } | null;
+  readonly exposed_hands: Record<string, string[]>;
   readonly dummy_hand: string[] | null;
   readonly trump: string | null;
   readonly bids: { seat_id: string; call: string }[];
@@ -63,8 +69,23 @@ function controller(state: BridgeState, seatId: string): string {
 }
 const teamTricks = (state: BridgeState): { ns: number; ew: number } => ({ ns: state.tricksWon[state.order[0]!]!, ew: state.tricksWon[state.order[1]!]! });
 const availableBids = (state: BridgeState): readonly string[] => BIDS.slice(bidRank(highestCall(state)?.bid ?? "") + 1);
+function remainingTricks(state: BridgeState): number {
+  const { ns, ew } = teamTricks(state);
+  return 13 - ns - ew;
+}
+
+function voters(state: BridgeState): string[] {
+  const dummy = partnerOf(state.order, state.contract!.declarer);
+  return state.order.filter((seat) => seat !== dummy && seat !== state.claim!.by);
+}
+
+function pendingSeatIds(state: BridgeState): string[] {
+  if (state.claim) return pendingVotes(state.claim, voters(state));
+  return state.phase !== "ended" && state.active ? [state.active] : [];
+}
+
 function legalPlays(state: BridgeState, seatId: string): LegalPlay[] {
-  if (state.active !== seatId || state.phase === "ended") return [];
+  if (state.claim || state.active !== seatId || state.phase === "ended") return [];
   if (state.phase === "bidding") return availableBids(state).map((bid) => ({ action: "bid", cards: [bid], label: "可叫" }));
   const owner = handSeat(state);
   const hand = state.hands[owner]!;
@@ -72,8 +93,10 @@ function legalPlays(state: BridgeState, seatId: string): LegalPlay[] {
   return (first ? legalFollows(hand, suitOf(first.card)) : hand).map((card) => ({ action: "play_card", cards: [card], label: owner === seatId ? "可出" : "替夢家出" }));
 }
 function legalActions(state: BridgeState, seatId: string, options: BridgeOptions): LegalAction[] {
+  if (state.claim) return pendingSeatIds(state).includes(seatId)
+    ? [{ action: "agree_claim", label: "同意" }, { action: "reject_claim", label: "不同意" }] : [];
   if (state.active !== seatId || state.phase === "ended") return [];
-  if (state.phase !== "bidding") return [{ action: "play_card", label: "出牌" }];
+  if (state.phase !== "bidding") return [{ action: "play_card", label: "出牌" }, { action: "claim", label: "攤牌" }];
   const actions: LegalAction[] = availableBids(state).length ? [{ action: "bid", label: "叫牌" }] : [];
   actions.push({ action: "pass", label: "PASS" });
   const highest = highestCall(state);
@@ -84,7 +107,7 @@ function legalActions(state: BridgeState, seatId: string, options: BridgeOptions
   return actions;
 }
 function dealState(deck: readonly string[], seats: readonly string[], dealer: string, vulnerable: BridgeVulnerability): BridgeState {
-  return { phase: "bidding", order: [...seats], dealer, vulnerable: { ...vulnerable }, dummyRevealed: false,
+  return { phase: "bidding", order: [...seats], dealer, vulnerable: { ...vulnerable }, dummyRevealed: false, claim: null, exposed: [],
     hands: Object.fromEntries(seats.map((seat, i) => [seat, sortTrickCards(deck.slice(i * 13, (i + 1) * 13))])),
     bids: [], contract: null, trump: null, trick: null, tricksWon: Object.fromEntries(seats.map((seat) => [seat, 0])),
     active: dealer, lastTrick: null, lastRoundScores: null, lastRoundDetail: null };
@@ -109,11 +132,17 @@ export const bridgeEngine: GameEngine<BridgeState, BridgeOptions> = {
       events: [{ kind: "turn_started", seatId: dealer, text: `第 ${input.round} 局開始，{name} 發牌並先叫牌。` },
         { kind: "vulnerability", seatId: null, text: description }], result: null };
   },
-  pendingSeatIds: (state) => state.phase !== "ended" && state.active ? [state.active] : [],
+  pendingSeatIds,
+  syncKey: (state) => state.claim ? `claim:${remainingTricks(state)}:${state.claim.by}` : null,
   legalActions, legalPlays,
   apply(state, seatId, action, options) {
-    if (state.active !== seatId || state.phase === "ended") throw new Error("現在不是你的回合。");
+    if (!pendingSeatIds(state).includes(seatId)) throw new Error("現在不是你的回合。");
     if (!legalActions(state, seatId, options).some((legal) => legal.action === action.action)) throw new Error("現在不能執行這個動作。");
+    if (action.action === "claim") return proposeClaim(structuredClone(state), seatId, action.cards);
+    if (state.claim) {
+      if (action.cards.length) throw new Error("攤牌投票不帶牌。");
+      return voteClaim(structuredClone(state), seatId, action.action === "agree_claim");
+    }
     if (action.action === "bid" || action.action === "play_card") {
       if (action.cards.length !== 1 || !legalPlays(state, seatId).some((play) => play.cards[0] === action.cards[0])) throw new Error("請從合法清單選一個叫品或一張牌；出牌必須跟花色。");
     } else if (action.cards.length !== 0) throw new Error("PASS／Double／Redouble 不帶牌。");
@@ -152,6 +181,11 @@ export const bridgeEngine: GameEngine<BridgeState, BridgeOptions> = {
     const rekey = (seat: string): string => seat === fromSeatId ? toSeatId : seat;
     const record = <T>(value: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(value).map(([seat, data]) => [rekey(seat), data]));
     const plays = (value: TrickPlay[]): TrickPlay[] => value.map((play) => ({ ...play, seatId: rekey(play.seatId) }));
+    next.exposed = next.exposed.map(rekey);
+    if (next.claim) {
+      next.claim.by = rekey(next.claim.by);
+      next.claim.votes = record(next.claim.votes);
+    }
     next.order = state.order.map(rekey);
     next.dealer = rekey(state.dealer);
     next.hands = record(next.hands); next.tricksWon = record(next.tricksWon);
@@ -167,17 +201,25 @@ export const bridgeEngine: GameEngine<BridgeState, BridgeOptions> = {
   view(state, viewerSeatId): BridgeBoard {
     const plays = (value: TrickPlay[]): PublicPlay[] => value.map((play) => ({ seat_id: play.seatId, card: play.card }));
     return { phase: state.phase, dealer_seat_id: state.dealer, contract: state.contract ? { declarer_seat_id: state.contract.declarer, dummy_seat_id: partnerOf(state.order, state.contract.declarer), bid: state.contract.bid, doubled: state.contract.doubled } : null,
+      claim: state.claim ? { by_seat_id: state.claim.by, tricks: state.claim.tricks, remaining: remainingTricks(state),
+        statement: state.claim.statement, votes: { ...state.claim.votes }, voter_seat_ids: voters(state) } : null,
+      exposed_hands: Object.fromEntries(state.exposed.map((seat) => [seat, [...state.hands[seat]!]])),
       vulnerable: { ...state.vulnerable }, dummy_hand: state.dummyRevealed ? [...state.hands[partnerOf(state.order, state.contract!.declarer)]!] : null,
       trump: state.trump, bids: state.bids.map((bid) => ({ seat_id: bid.seatId, call: bid.call })),
       viewer_hcp: state.phase === "bidding" && viewerSeatId !== null && state.order.includes(viewerSeatId) ? highCardPoints(state.hands[viewerSeatId]!) : null,
       trick: state.trick ? { leader_seat_id: state.trick.leader, plays: plays(state.trick.plays) } : null, tricks_won: teamTricks(state),
       last_trick: state.lastTrick ? { winner_seat_id: state.lastTrick.winnerSeatId, plays: plays(state.lastTrick.plays) } : null,
-      seat_status: Object.fromEntries(state.order.map((seat) => [seat, seat === state.active ? "active" : "waiting"])),
+      seat_status: Object.fromEntries(state.order.map((seat) => [seat, pendingSeatIds(state).includes(seat) ? "active" : "waiting"])),
       last_round_scores: state.lastRoundScores ? { ...state.lastRoundScores } : null, last_round_detail: state.lastRoundDetail };
   },
   hand: (state, seatId) => state.hands[seatId] ?? [],
   serialize: (state) => state,
-  restore: (saved) => structuredClone(saved) as BridgeState,
+  restore(saved) {
+    const state = structuredClone(saved) as BridgeState;
+    state.claim ??= null;
+    state.exposed ??= [];
+    return state;
+  },
 };
 
 function applyCard(state: BridgeState, seatId: string, card: string): EngineTransition<BridgeState> {
@@ -197,13 +239,43 @@ function applyCard(state: BridgeState, seatId: string, card: string): EngineTran
   state.tricksWon[partnerOf(state.order, winner)]! += 1;
   const count = teamTricks(state).ns + teamTricks(state).ew;
   events.push({ kind: "trick_won", seatId: winner, text: `{name} 贏得第 ${count} 墩。` });
-  if (count === 13) {
-    const scored = scoreBridgeRound(state.contract!, teamTricks(state), state.vulnerable, state.order);
-    const scoringSeat = state.order.reduce((best, seat) => scored.scores[seat]! > scored.scores[best]! ? seat : best);
-    state.phase = "ended"; state.active = null;
-    state.lastRoundScores = scored.scores; state.lastRoundDetail = scored.detail;
-    return { state, events, result: { winnerSeatId: scoringSeat, scoreDelta: scored.scores, gameOver: false, text: "本局結束，{name} 那隊得分。" } };
-  }
+  if (count === 13) return finishRound(state, events);
   state.trick = { leader: winner, plays: [] }; state.active = controller(state, winner);
   return { state, events, result: null };
+}
+
+function proposeClaim(state: BridgeState, by: string, cards: readonly string[]): EngineTransition<BridgeState> {
+  if (cards.length !== 2) throw new Error("攤牌請填墩數與打牌路線說明。");
+  const remaining = remainingTricks(state);
+  const tricks = Number(cards[0]);
+  if (!/^\d+$/.test(cards[0]!) || tricks > remaining) throw new Error(`墩數須為 0 到 ${remaining} 的整數。`);
+  const statement = cards[1]!.trim();
+  if (!statement || [...statement].length > 200) throw new Error("打牌路線說明須為 1 到 200 字。");
+  state.claim = { by, tricks, statement, votes: {} };
+  if (!state.exposed.includes(by)) state.exposed.push(by);
+  return { state, events: [{ kind: "claim", seatId: by, text: `{name} 攤牌：剩下 ${remaining} 墩拿 ${tricks} 墩。說明：${statement}` }], result: null };
+}
+
+function voteClaim(state: BridgeState, seatId: string, agree: boolean): EngineTransition<BridgeState> {
+  const claim = state.claim!;
+  claim.votes[seatId] = agree ? "agree" : "reject";
+  const events = [agree ? { kind: "claim_agreed", seatId, text: "{name} 同意攤牌。" }
+    : { kind: "claim_rejected", seatId, text: "{name} 不同意攤牌，繼續打。" }];
+  const outcome = claimOutcome(claim, voters(state));
+  if (outcome !== null) state.claim = null;
+  if (!outcome) return { state, events, result: null };
+
+  const conceded = remainingTricks(state) - claim.tricks;
+  const side = sideOf(state.order, claim.by);
+  for (const seat of state.order) state.tricksWon[seat]! += sideOf(state.order, seat) === side ? claim.tricks : conceded;
+  state.trick = null;
+  return finishRound(state, events, "攤牌成立；");
+}
+
+function finishRound(state: BridgeState, events: EngineEvent[], prefix = ""): EngineTransition<BridgeState> {
+  const scored = scoreBridgeRound(state.contract!, teamTricks(state), state.vulnerable, state.order);
+  const scoringSeat = state.order.reduce((best, seat) => scored.scores[seat]! > scored.scores[best]! ? seat : best);
+  state.phase = "ended"; state.active = null;
+  state.lastRoundScores = scored.scores; state.lastRoundDetail = prefix + scored.detail;
+  return { state, events, result: { winnerSeatId: scoringSeat, scoreDelta: scored.scores, gameOver: false, text: "本局結束，{name} 那隊得分。" } };
 }

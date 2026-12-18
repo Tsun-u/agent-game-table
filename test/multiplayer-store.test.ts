@@ -763,3 +763,21 @@ test("同時行動：默契考驗交答案後觀眾仍可以舊版本出題", (c
   assert.equal(queued.board.queue_length, 1);
   assert.equal(queued.version, view.version + 2);
 });
+
+test("合約橋牌兩位防家可以用同一版本同意攤牌", () => {
+  const store = new MultiplayerTableStore(() => createDeck());
+  const owner = store.createTable("房主", undefined, "bridge");
+  const tokens = [owner.human_token, ...["東", "南", "西"].map((name) => store.joinHuman(owner.table.join_code, name).human_token)];
+  const version = () => store.getHumanView(owner.human_token).version;
+  for (const [position, token] of tokens.entries()) store.humanTakeSeat(token, version(), `claim-seat-${position}`, position);
+  store.startRound(owner.human_token, version(), "claim-start");
+  store.humanAction(owner.human_token, "bid", version(), "claim-bid", ["1NT"]);
+  for (const token of tokens.slice(1)) store.humanAction(token, "pass", version(), `claim-pass-${version()}`);
+  const east = store.getHumanView(tokens[1]!);
+  store.humanAction(tokens[1]!, "play_card", version(), "claim-lead", east.legal_plays[0]!.cards);
+  const claim = store.humanAction(owner.human_token, "claim", version(), "claim-zero", ["0", "捐".repeat(200)]);
+  store.humanAction(tokens[1]!, "agree_claim", claim.version, "claim-east");
+  const end = store.humanAction(tokens[3]!, "agree_claim", claim.version, "claim-west");
+  assert.equal(end.phase, "ended");
+  assert.deepEqual(end.board.tricks_won, { ns: 0, ew: 13 });
+});
