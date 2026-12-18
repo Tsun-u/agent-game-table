@@ -128,7 +128,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--blue); outline-
 .rail-toggle, .rail-close, .rail-backdrop { display: none; }
 
 /* 牌桌：舞台與右欄 */
-.table-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; min-height: clamp(520px, calc(100vh - 300px), 760px); }
+.table-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(clamp(520px, calc(100vh - 300px), 760px), auto); gap: 12px; }
 .stage {
   position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(max-content, 1fr) auto; gap: 12px; min-height: 0; padding: 16px 18px; overflow: hidden;
   border: 1px solid var(--line); border-radius: 12px; background: var(--card);
@@ -332,7 +332,7 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 
 /* 中等寬度：右欄改為抽屜 */
 @media (max-width: 960px) {
-  .table-body { grid-template-columns: 1fr; min-height: 0; }
+  .table-body { grid-template-columns: 1fr; grid-template-rows: auto; }
   .rail-toggle { display: inline-flex; }
   .stage { min-height: 380px; }
   .rail {
@@ -510,7 +510,7 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 }
 
 /* 聯想收束／默契考驗沿用桌面的黑白紅藍、玩家 chips 與按鈕。 */
-.word-game .table-body { height: auto; align-items: start; }
+.word-game .table-body { grid-template-rows: auto; align-items: start; }
 .word-game .stage { grid-template-rows: auto auto auto; overflow: visible; }
 .word-game .pile-zone { display: block; min-height: 0; }
 .word-game .word-board { display: block; width: 100%; min-height: 0; }

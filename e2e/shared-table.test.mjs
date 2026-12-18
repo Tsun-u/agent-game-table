@@ -426,6 +426,9 @@ test("合約橋牌叫牌在 1280×720 等五種視窗下均不被標籤遮擋，
     store.agentTakeSeat(joined.agent_token, joined.table.version, `e2e-overlap-seat-${pos}`, pos);
   }
   await waitForSeatCount(north, 4);
+  await waitForSeatCount(east, 4);
+  assert.equal(Math.round((await north.locator(".stage").boundingBox()).height), 760, "1440x1080 lobby stage keeps 760px floor");
+  assert.equal(Math.round((await east.locator(".stage").boundingBox()).height), 520, "1280x720 lobby stage keeps 520px floor");
 
   await north.getByRole("button", { name: "開始牌局" }).click();
   await north.locator(".bidding-grid .bid-button").filter({ hasText: /^1NT$/ }).click();
