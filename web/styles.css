@@ -128,9 +128,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--blue); outline-
 .rail-toggle, .rail-close, .rail-backdrop { display: none; }
 
 /* 牌桌：舞台與右欄 */
-.table-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; height: clamp(520px, calc(100vh - 300px), 760px); min-height: 0; }
+.table-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; min-height: clamp(520px, calc(100vh - 300px), 760px); }
 .stage {
-  position: relative; display: grid; grid-template-rows: auto 1fr auto; gap: 12px; min-height: 0; padding: 16px 18px; overflow: hidden;
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(max-content, 1fr) auto; gap: 12px; min-height: 0; padding: 16px 18px; overflow: hidden;
   border: 1px solid var(--line); border-radius: 12px; background: var(--card);
 }
 .opponents { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -161,7 +161,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--blue); outline-
 .opponent-hand .playing-card:first-child { margin-left: 0; }
 
 /* 桌面牌組 */
-.pile-zone { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 180px; }
+.pile-zone { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(108px, max-content) auto; place-items: center; align-content: center; gap: 12px; min-height: 180px; }
 .pile-cards { flex-wrap: nowrap; gap: 0; min-height: 108px; }
 .pile-cards .playing-card + .playing-card { margin-left: -18px; }
 .pile-label { color: var(--muted); font-size: 0.9rem; text-align: center; }
@@ -325,11 +325,15 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@media (min-width: 961px) {
+  /* 右欄跟隨舞台高度並在內部捲動聊天紀錄，避免反過來把牌桌撐高。 */
+  .table-layout:not(.word-game) .rail { height: 0; min-height: 100%; }
+}
+
 /* 中等寬度：右欄改為抽屜 */
 @media (max-width: 960px) {
-  .table-body { grid-template-columns: 1fr; }
+  .table-body { grid-template-columns: 1fr; min-height: 0; }
   .rail-toggle { display: inline-flex; }
-  .table-body { height: auto; }
   .stage { min-height: 380px; }
   .rail {
     position: fixed; z-index: 20; top: 0; right: 0; bottom: 0; left: auto; width: min(360px, 92vw); padding: 14px; overflow: auto;
@@ -591,12 +595,6 @@ button.quiz-answer:focus-visible { outline: 3px solid var(--blue); outline-offse
   .bridge-stage .bridge-dummy .cards.compact { gap: 0; }
   .bridge-stage .bridge-dummy .cards.compact .playing-card { width: 52px; }
   .bridge-stage .bridge-dummy:is([data-slot="n"], [data-slot="s"]) .playing-card { flex-basis: 52px; margin-left: -22px; }
-}
-
-.table-body:has(.bridge-table .bridge-claim, .bridge-stage .bridge-dummy + .bridge-dummy) { height: auto; }
-.stage:has(.bridge-table .bridge-claim, .bridge-stage .bridge-dummy + .bridge-dummy) { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 961px) {
-  .table-body:has(.bridge-table .bridge-claim, .bridge-stage .bridge-dummy + .bridge-dummy) .rail { max-height: 760px; }
 }
 
 .table-layout:has(.bridge-trick.compass) { grid-template-columns: minmax(0, 1fr); }

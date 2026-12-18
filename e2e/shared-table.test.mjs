@@ -308,10 +308,7 @@ test("bridge bidding and roster controls re-enable when the table owner starts a
   const store = new MultiplayerTableStore(() => createDeck());
   const host = await startAgentGameTableHost({ port: 0, store });
   const profileDir = await mkdtemp(join(tmpdir(), "agent-game-table-e2e-bridge-busy-"));
-  const browserContext = await chromium.launchPersistentContext(profileDir, {
-    ...browserLaunchOptions(),
-    viewport: { width: 1280, height: 1000 },
-  });
+  const browserContext = await chromium.launchPersistentContext(profileDir, browserLaunchOptions());
   const page = browserContext.pages()[0] ?? await browserContext.newPage();
   context.after(async () => {
     await browserContext.close().catch(() => undefined);
@@ -396,6 +393,86 @@ test("bridge bidding and roster controls re-enable when the table owner starts a
 
   await passButton.click();
   await page.getByText("叫牌中，輪到 南家AI", { exact: true }).waitFor();
+});
+
+test("合約橋牌叫牌在 1280×720 等五種視窗下均不被標籤遮擋，且可直接點 PASS", async (context) => {
+  const store = new MultiplayerTableStore(() => createDeck());
+  const host = await startAgentGameTableHost({ port: 0, store });
+  const browser = await chromium.launch(browserLaunchOptions());
+  context.after(async () => {
+    await browser.close().catch(() => undefined);
+    await host.close().catch(() => undefined);
+  });
+
+  const north = await browser.newPage({ viewport: { width: 1440, height: 1080 } });
+  const east = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await east.emulateMedia({ reducedMotion: "reduce" });
+
+  await north.goto(host.url);
+  await north.locator("#humanName").fill("北家");
+  await north.getByRole("radio", { name: "合約橋牌" }).click();
+  await north.getByRole("button", { name: "建立共桌牌局" }).click();
+  await north.getByRole("button", { name: "坐北" }).click();
+  const code = (await north.locator("#joinCode").innerText()).trim();
+
+  await east.goto(host.url);
+  await east.locator("#joinHumanName").fill("東家");
+  await east.locator("#humanJoinCode").fill(code);
+  await east.locator("#joinForm button").click();
+  await east.getByRole("button", { name: "坐東" }).click();
+
+  for (const [name, pos] of [["南家", 2], ["西家", 3]]) {
+    const joined = store.joinAgent(code, name);
+    store.agentTakeSeat(joined.agent_token, joined.table.version, `e2e-overlap-seat-${pos}`, pos);
+  }
+  await waitForSeatCount(north, 4);
+
+  await north.getByRole("button", { name: "開始牌局" }).click();
+  await north.locator(".bidding-grid .bid-button").filter({ hasText: /^1NT$/ }).click();
+  await east.getByText("叫牌中，輪到 東家", { exact: true }).waitFor();
+
+  for (const [width, height] of [[1280, 720], [1366, 768], [1440, 1080], [820, 1180], [390, 844]]) {
+    await east.setViewportSize({ width, height });
+    await east.waitForFunction(() => window.innerWidth > 960 || getComputedStyle(document.querySelector("#rail")).visibility === "hidden");
+    await east.evaluate(() => window.scrollTo(0, 0));
+    const check = await east.evaluate(() => {
+      const opp = document.querySelector("#playerSeats").getBoundingClientRect();
+      const cards = document.querySelector("#pileCards").getBoundingClientRect();
+      const label = document.querySelector("#pileLabel").getBoundingClientRect();
+      const status = document.querySelector("#tableStatus").getBoundingClientRect();
+      const dock = document.querySelector("#handDock");
+      const dockSticky = dock && getComputedStyle(dock).position === "sticky";
+      const controls = [
+        ...document.querySelectorAll(".bid-hint button, .bidding-calls button:not([disabled])"),
+        ...document.querySelectorAll(".bidding-grid .bid-button:not([disabled])"),
+      ];
+      const blocked = [];
+      for (const el of controls) {
+        let rect = el.getBoundingClientRect();
+        const dockRect = dockSticky ? dock.getBoundingClientRect() : null;
+        const ceiling = dockRect ? Math.min(window.innerHeight, dockRect.top) : window.innerHeight;
+        if (rect.top < 0 || rect.bottom > ceiling) {
+          el.scrollIntoView({ block: "center" });
+          rect = el.getBoundingClientRect();
+        }
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        if (!(hit === el || el.contains(hit))) blocked.push(`${el.textContent.trim()}->${hit?.id || hit?.tagName}`);
+      }
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        overlaps: opp.bottom > cards.top + 0.5 || cards.bottom > label.top + 0.5 || label.bottom > status.top + 0.5,
+        blocked,
+      };
+    });
+    assert.ok(check.scrollWidth <= width, `${width}x${height} horizontal overflow`);
+    assert.equal(check.overlaps, false, `${width}x${height} stage sections must not overlap`);
+    assert.deepEqual(check.blocked, [], `${width}x${height} controls blocked`);
+  }
+
+  await east.setViewportSize({ width: 1280, height: 720 });
+  await east.evaluate(() => window.scrollTo(0, 0));
+  await east.locator(".bidding-calls button", { hasText: "PASS" }).click();
+  await east.getByText("叫牌中，輪到 南家", { exact: true }).waitFor();
 });
 
 function browserLaunchOptions() {
