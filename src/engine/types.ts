@@ -33,6 +33,8 @@ export interface RoundResult {
 
 /** 事件文字裡的 {name} 由牌桌層換成該席位的名字、{round} 換成局數；沒有席位時 {name} 會被拿掉。 */
 export interface EngineEvent {
+  /** 接在代入席位名稱與局數後的文字末尾，保留玩家輸入的原文。 */
+  readonly literal?: string;
   readonly kind: string;
   readonly seatId: string | null;
   readonly text: string;

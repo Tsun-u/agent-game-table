@@ -764,20 +764,29 @@ test("同時行動：默契考驗交答案後觀眾仍可以舊版本出題", (c
   assert.equal(queued.version, view.version + 2);
 });
 
-test("合約橋牌兩位防家可以用同一版本同意攤牌", () => {
+test("合約橋牌兩位防家可以用同一版本同意攤牌", async () => {
   const store = new MultiplayerTableStore(() => createDeck());
   const owner = store.createTable("房主", undefined, "bridge");
-  const tokens = [owner.human_token, ...["東", "南", "西"].map((name) => store.joinHuman(owner.table.join_code, name).human_token)];
+  const east = store.joinAgent(owner.table.join_code, "東").agent_token;
+  const south = store.joinHuman(owner.table.join_code, "南").human_token;
+  const west = store.joinHuman(owner.table.join_code, "西").human_token;
   const version = () => store.getHumanView(owner.human_token).version;
-  for (const [position, token] of tokens.entries()) store.humanTakeSeat(token, version(), `claim-seat-${position}`, position);
+  store.humanTakeSeat(owner.human_token, version(), "claim-seat-n", 0);
+  store.agentTakeSeat(east, version(), "claim-seat-e", 1);
+  store.humanTakeSeat(south, version(), "claim-seat-s", 2);
+  store.humanTakeSeat(west, version(), "claim-seat-w", 3);
   store.startRound(owner.human_token, version(), "claim-start");
   store.humanAction(owner.human_token, "bid", version(), "claim-bid", ["1NT"]);
-  for (const token of tokens.slice(1)) store.humanAction(token, "pass", version(), `claim-pass-${version()}`);
-  const east = store.getHumanView(tokens[1]!);
-  store.humanAction(tokens[1]!, "play_card", version(), "claim-lead", east.legal_plays[0]!.cards);
-  const claim = store.humanAction(owner.human_token, "claim", version(), "claim-zero", ["0", "捐".repeat(200)]);
-  store.humanAction(tokens[1]!, "agree_claim", claim.version, "claim-east");
-  const end = store.humanAction(tokens[3]!, "agree_claim", claim.version, "claim-west");
+  store.agentAction(east, "pass", version(), "claim-pass-e");
+  for (const token of [south, west]) store.humanAction(token, "pass", version(), `claim-pass-${version()}`);
+  store.agentAction(east, "play_card", version(), "claim-lead", store.getAgentView(east).legal_plays[0]!.cards);
+  const statement = "{name}{round}".padEnd(200, "捐");
+  const claim = store.humanAction(owner.human_token, "claim", version(), "claim-zero", ["0", statement]);
+  assert.equal((claim.board.claim as { statement: string }).statement, statement);
+  const { events } = await store.waitForAgentEvents(east, 0);
+  assert.equal(events.find((event) => event.kind === "claim")?.text, `房主 攤牌：剩下 13 墩拿 0 墩。說明：${statement}`);
+  store.agentAction(east, "agree_claim", claim.version, "claim-east");
+  const end = store.humanAction(west, "agree_claim", claim.version, "claim-west");
   assert.equal(end.phase, "ended");
   assert.deepEqual(end.board.tricks_won, { ns: 0, ew: 13 });
 });

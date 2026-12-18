@@ -253,7 +253,7 @@ function proposeClaim(state: BridgeState, by: string, cards: readonly string[]):
   if (!statement || [...statement].length > 200) throw new Error("打牌路線說明須為 1 到 200 字。");
   state.claim = { by, tricks, statement, votes: {} };
   if (!state.exposed.includes(by)) state.exposed.push(by);
-  return { state, events: [{ kind: "claim", seatId: by, text: `{name} 攤牌：剩下 ${remaining} 墩拿 ${tricks} 墩。說明：${statement}` }], result: null };
+  return { state, events: [{ kind: "claim", seatId: by, text: `{name} 攤牌：剩下 ${remaining} 墩拿 ${tricks} 墩。`, literal: `說明：${statement}` }], result: null };
 }
 
 function voteClaim(state: BridgeState, seatId: string, agree: boolean): EngineTransition<BridgeState> {
