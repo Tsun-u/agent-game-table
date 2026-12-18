@@ -205,6 +205,90 @@ test("the remote human resumes after both the browser and encrypted Host restart
   assert.equal(await page.evaluate(() => Boolean(localStorage.getItem("agent_game_table_human_tokens_v1"))), true);
 });
 
+test("bridge bidding and roster controls re-enable when the table owner starts a round as dealer or chats mid-turn", async (context) => {
+  const store = new MultiplayerTableStore(() => createDeck());
+  const host = await startAgentGameTableHost({ port: 0, store });
+  const profileDir = await mkdtemp(join(tmpdir(), "agent-game-table-e2e-bridge-busy-"));
+  const browserContext = await chromium.launchPersistentContext(profileDir, {
+    ...browserLaunchOptions(),
+    viewport: { width: 1280, height: 1000 },
+  });
+  const page = browserContext.pages()[0] ?? await browserContext.newPage();
+  context.after(async () => {
+    await browserContext.close().catch(() => undefined);
+    await host.close().catch(() => undefined);
+    await rm(profileDir, { recursive: true, force: true });
+  });
+
+  await page.goto(host.url);
+  await page.getByLabel("你的名字").fill("人類房主");
+  await page.getByRole("radio", { name: "合約橋牌" }).click();
+  await page.getByRole("button", { name: "建立共桌牌局" }).click();
+  await page.locator("#tablePanel").waitFor({ state: "visible" });
+  const joinCode = (await page.locator("#joinCode").innerText()).trim();
+  const humanToken = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("agent_game_table_human_tokens_v1") || "{}"))[0]);
+
+  await page.getByRole("button", { name: "坐東" }).click();
+  await waitForSeatCount(page, 1);
+
+  const client = new AgentGameTableHostClient(host.url);
+  const agents = {};
+  for (const [name, pos] of [["北家AI", 0], ["南家AI", 2], ["西家AI", 3]]) {
+    const joined = await client.joinAgent(joinCode, name);
+    const seated = await client.takeSeat(joined.agent_token, joined.table.version, `e2e-bridge-seat-${pos}`, pos);
+    agents[name] = { token: joined.agent_token, seatId: seated.viewer_seat_id };
+  }
+  await waitForSeatCount(page, 4);
+
+  // Round 1: 北家AI (position 0) deals; finish Round 1 so Round 2 passes the deal to 東 (人類房主).
+  await page.getByRole("button", { name: "開始牌局" }).click();
+  await page.getByText("叫牌中，輪到 北家AI", { exact: true }).waitFor();
+  const northView = store.getAgentView(agents["北家AI"].token);
+  store.agentAction(agents["北家AI"].token, "bid", northView.version, "e2e-r1-bid-north", ["1♣"]);
+  store.humanAction(humanToken, "pass", store.getHumanView(humanToken).version, "e2e-r1-pass-east", []);
+  for (const name of ["南家AI", "西家AI"]) {
+    const view = store.getAgentView(agents[name].token);
+    store.agentAction(agents[name].token, "pass", view.version, `e2e-r1-pass-${name}`, []);
+  }
+  for (let step = 0; step < 60; step += 1) {
+    const view = store.getHumanView(humanToken);
+    if (view.phase === "ended") break;
+    const agentEntry = Object.entries(agents).find(([, entry]) => entry.seatId === view.active_seat_id);
+    if (agentEntry) {
+      const [name, entry] = agentEntry;
+      const agentView = store.getAgentView(entry.token);
+      store.agentAction(entry.token, "play_card", agentView.version, `e2e-r1-play-${agentView.version}-${name}`, [agentView.legal_plays[0].cards[0]]);
+    } else {
+      store.humanAction(humanToken, "play_card", view.version, `e2e-r1-play-${view.version}-human`, [view.legal_plays[0].cards[0]]);
+    }
+  }
+
+  const nextRoundButton = page.locator("#startRound");
+  await nextRoundButton.waitFor({ state: "visible" });
+  assert.equal(await nextRoundButton.innerText(), "開下一局");
+
+  // Round 2: 東 (人類房主) clicks "開下一局" and is immediately the opening caller.
+  await nextRoundButton.click();
+  await page.getByText("叫牌中，輪到 人類房主", { exact: true }).waitFor();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+
+  const passButton = page.locator(".bidding-calls button", { hasText: "PASS" });
+  assert.equal(await passButton.isDisabled(), false, "opening PASS unlocks as soon as start-round finishes");
+  assert.equal(await page.locator(".bidding-grid .bid-button:not([disabled])").count(), 35, "all 35 opening bids unlock");
+  assert.equal(await page.locator(".bid-hint button").isDisabled(), false, "bid hint button unlocks");
+  assert.equal(await page.locator(".roster-row .seat-reconnect").first().isDisabled(), false, "roster reconnect button unlocks");
+
+  // Sending a chat message during your own bidding turn also runs setTable inside run(); controls must stay unlocked.
+  await page.locator("#chatInput").fill("準備開叫");
+  await page.locator("#chatForm button[type='submit']").click();
+  await page.locator(".chat-bubble", { hasText: "準備開叫" }).waitFor({ state: "visible" });
+  assert.equal(await passButton.isDisabled(), false, "PASS stays unlocked after chatting on your bidding turn");
+  assert.equal(await page.locator(".bidding-grid .bid-button:not([disabled])").count(), 35);
+
+  await passButton.click();
+  await page.getByText("叫牌中，輪到 南家AI", { exact: true }).waitFor();
+});
+
 function browserLaunchOptions() {
   const executablePath = process.env.AGENT_GAME_TABLE_BROWSER_EXECUTABLE;
   if (executablePath) return { executablePath, headless: true };

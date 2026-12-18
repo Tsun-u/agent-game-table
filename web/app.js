@@ -803,7 +803,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     elements.pass.disabled = state.busy || !table.legal_actions.includes("pass");
     elements.selectedCount.textContent = String(state.selectedCards.size);
     elements.startRound.disabled = state.busy;
-    for (const control of elements.pileCards.querySelectorAll("[data-game-control]")) {
+    for (const control of elements.tablePanel.querySelectorAll("[data-game-control]")) {
       control.disabled = state.busy || control.dataset.gameControl !== "enabled";
     }
     elements.handDock.hidden = isWordGame(table) && !spectating
@@ -904,14 +904,15 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     return node;
   }
 
-  function wordControl(node, allowed = true) {
+  /** 記錄動態控制項原本是否可用，讓 run() 切換 state.busy 時能由 syncActionButtons 一併停用與恢復。 */
+  function gameControl(node, allowed = true) {
     node.dataset.gameControl = allowed ? "enabled" : "disabled";
     node.disabled = state.busy || !allowed;
     return node;
   }
 
   function wordAction(table, action, label, cards = []) {
-    const button = wordControl(wordElement("button", "secondary-button", label), table.legal_actions.includes(action));
+    const button = gameControl(wordElement("button", "secondary-button", label), table.legal_actions.includes(action));
     button.type = "button";
     button.addEventListener("click", () => void gameWrite("/api/human/action", { action, cards }));
     return button;
@@ -1041,20 +1042,20 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     const yourAnswer = wordGame ? table.board.your_word : table.board.your_answer;
     const form = wordElement("form", "word-submit");
     const label = wordElement("label", "", wordGame ? `第 ${table.board.turn} 輪・你的詞` : "你的直覺答案");
-    const input = wordControl(document.createElement("input"), yourAnswer === null);
+    const input = gameControl(document.createElement("input"), yourAnswer === null);
     input.dataset.wordInput = "answer";
     input.autocomplete = "off";
     input.value = yourAnswer ?? state.wordDraft;
     input.placeholder = "寫下 1～20 字";
     label.append(input);
-    const submit = wordControl(wordElement("button", "primary-button", "送出"), yourAnswer === null);
+    const submit = gameControl(wordElement("button", "primary-button", "送出"), yourAnswer === null);
     submit.type = "submit";
     const hint = wordElement("p", "word-input-hint");
     const update = () => {
       const length = [...input.value.trim()].length;
       hint.textContent = yourAnswer !== null ? `等其他人…（${table.board.submitted.length}／${table.players.length} 已交）` : `${length}／20 字・交了就不能改`;
       hint.classList.toggle("error", length > 20);
-      wordControl(submit, yourAnswer === null && length >= 1 && length <= 20);
+      gameControl(submit, yourAnswer === null && length >= 1 && length <= 20);
     };
     input.addEventListener("input", () => {
       state.wordDraft = input.value;
@@ -1088,7 +1089,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
           cell.type = "button";
           cell.setAttribute("aria-pressed", String(chosen));
           cell.setAttribute("aria-label", `${nameOf(id)}的答案：${answer}`);
-          wordControl(cell, chosen || groupChosen || state.claimChoices.length < 2);
+          gameControl(cell, chosen || groupChosen || state.claimChoices.length < 2);
           cell.addEventListener("click", () => {
             state.claimChoices = state.claimChoices.filter((choice) => choice.group !== groupIndex);
             if (!chosen && state.claimChoices.length < 2) state.claimChoices.push({ group: groupIndex, answer, seatId: id });
@@ -1104,7 +1105,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     section.append(groups);
     if (canClaim) {
       const claim = wordAction(table, "claim_same", "意思一樣", state.claimChoices.map((choice) => choice.answer));
-      wordControl(claim, state.claimChoices.length === 2);
+      gameControl(claim, state.claimChoices.length === 2);
       claim.classList.add("quiz-claim");
       section.append(wordElement("p", "word-input-hint", `點選兩個不同組的答案（${state.claimChoices.length}／2）`), claim);
     }
@@ -1116,7 +1117,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     section.append(wordElement("h3", "", "觀眾出題"), wordElement("p", "quiz-queue", `佇列還有 ${table.board.queue_length ?? 0} 題`));
     const form = wordElement("form", "word-submit");
     const label = wordElement("label", "", "題目");
-    const input = wordControl(document.createElement("input"), table.round > 0);
+    const input = gameControl(document.createElement("input"), table.round > 0);
     input.dataset.wordInput = "question";
     input.placeholder = "寫一題日常小問題（1～60 字）";
     input.value = state.questionDraft;
@@ -1128,7 +1129,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     status.setAttribute("role", "status");
     const update = () => {
       const length = [...input.value.trim()].length;
-      wordControl(button, table.round > 0 && length >= 1 && length <= 60);
+      gameControl(button, table.round > 0 && length >= 1 && length <= 60);
       status.textContent = table.round === 0 ? "局開始後才能出題" : length > 60 ? "題目最多 60 字" : state.questionNotice;
     };
     input.addEventListener("input", () => {
@@ -1369,7 +1370,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
         button.type = "button";
         button.className = `bid-button${strain === "♥" || strain === "♦" ? " red" : ""}${called.has(code) ? " called" : ""}`;
         button.textContent = code;
-        button.disabled = state.busy || !legalBids.has(code);
+        gameControl(button, legalBids.has(code));
         button.addEventListener("click", () => void gameWrite("/api/human/action", { action: "bid", cards: [code] }));
         grid.append(button);
       }
@@ -1384,7 +1385,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
       button.type = "button";
       button.className = "bid-button call";
       button.textContent = label;
-      button.disabled = state.busy || !table.legal_actions.includes(action);
+      gameControl(button, table.legal_actions.includes(action));
       button.addEventListener("click", () => void gameWrite("/api/human/action", { action, cards: [] }));
       calls.append(button);
     }
@@ -1405,7 +1406,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
     button.type = "button";
     button.className = `bid-button call${/[♥♦]/.test(hint.call) ? " red" : ""}`;
     button.textContent = `建議 ${hint.call}`;
-    button.disabled = state.busy;
+    gameControl(button);
     button.addEventListener("click", () => {
       const body = hint.call === "PASS" ? { action: "pass", cards: [] } : hint.call === "X" ? { action: "double", cards: [] } : { action: "bid", cards: [hint.call] };
       void gameWrite("/api/human/action", body);
@@ -1740,7 +1741,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
         invite.className = "seat-reconnect";
         invite.textContent = "請他代打";
         invite.title = `邀請 ${seat.name} 接手你的座位`;
-        invite.disabled = state.busy;
+        gameControl(invite);
         invite.addEventListener("click", () => void inviteSubstitute(seat));
         row.append(invite);
       }
@@ -1750,14 +1751,14 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
         reconnect.className = "seat-reconnect";
         reconnect.textContent = "重連";
         reconnect.title = `替 ${seat.name} 產生一次性重連邀請`;
-        reconnect.disabled = state.busy;
+        gameControl(reconnect);
         reconnect.addEventListener("click", () => void createReconnectPrompt(seat));
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "seat-remove";
         remove.textContent = "移除";
         remove.title = `將 ${seat.name} 永久移出牌桌`;
-        remove.disabled = state.busy;
+        gameControl(remove);
         remove.addEventListener("click", () => void removeAgentSeat(seat));
         row.append(reconnect, remove);
       }
