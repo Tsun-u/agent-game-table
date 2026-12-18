@@ -228,9 +228,6 @@ test("bridge bidding and roster controls re-enable when the table owner starts a
   const joinCode = (await page.locator("#joinCode").innerText()).trim();
   const humanToken = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("agent_game_table_human_tokens_v1") || "{}"))[0]);
 
-  await page.getByRole("button", { name: "坐東" }).click();
-  await waitForSeatCount(page, 1);
-
   const client = new AgentGameTableHostClient(host.url);
   const agents = {};
   for (const [name, pos] of [["北家AI", 0], ["南家AI", 2], ["西家AI", 3]]) {
@@ -238,6 +235,19 @@ test("bridge bidding and roster controls re-enable when the table owner starts a
     const seated = await client.takeSeat(joined.agent_token, joined.table.version, `e2e-bridge-seat-${pos}`, pos);
     agents[name] = { token: joined.agent_token, seatId: seated.viewer_seat_id };
   }
+  await waitForSeatCount(page, 3);
+
+  await page.getByRole("button", { name: "坐東" }).click();
+  await waitForSeatCount(page, 4);
+
+  // Unseating runs inside run(); without any subsequent external event, empty chairs must unlock while taken chairs stay disabled.
+  await page.getByRole("button", { name: "起身觀戰" }).click();
+  await waitForSeatCount(page, 3);
+  const eastChair = page.locator("#chairPicker .chair-button", { hasText: "坐東" });
+  await eastChair.waitFor({ state: "visible" });
+  assert.equal(await eastChair.isDisabled(), false, "empty chair unlocks after unseating without external events");
+  assert.equal(await page.locator("#chairPicker .chair-button.taken:not([disabled])").count(), 0, "taken chairs remain disabled");
+  await eastChair.click();
   await waitForSeatCount(page, 4);
 
   // Round 1: 北家AI (position 0) deals; finish Round 1 so Round 2 passes the deal to 東 (人類房主).

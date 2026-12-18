@@ -728,7 +728,7 @@ AI Agent：請使用 agent-game-table MCP，以你的名字 join_table 加入牌
       button.type = "button";
       button.className = `chair-button${chair.name ? " taken" : ""}`;
       button.dataset.position = String(chair.position);
-      button.disabled = state.busy || chair.name !== null;
+      gameControl(button, chair.name === null);
       button.textContent = chair.name ? `${chair.chair}｜${chair.name}` : `坐${chair.chair}`;
       button.addEventListener("click", () => {
         if (systemSelect) rememberBiddingSystem(systemSelect.value);
